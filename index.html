@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>彈珠台版 二項分布模擬器（批次出球 + 微小錯位 + 音樂＆Logo）</title>
+<style>
+  :root{ --bg:#0f172a; --panel:#111827; --card:#1f2937; --accent:#38bdf8; --accent2:#f87171; --text:#e5e7eb; --muted:#94a3b8; }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Microsoft JhengHei",Segoe UI,Roboto,Arial,sans-serif;color:var(--text);
+       background:linear-gradient(180deg,#0b1025 0%, #0f172a 60%, #0b1025 100%)}
+  header{padding:18px 16px 4px;text-align:center}
+  header h1{margin:.2rem 0 .3rem;font-size:1.6rem}
+  header p{margin:0;color:var(--muted);font-size:.95rem}
+  .wrap{max-width:1100px;margin:14px auto 28px;padding:0 16px;display:grid;grid-template-columns:1fr 360px;gap:12px}
+  .panel{background:rgba(31,41,55,.85);border:1px solid rgba(148,163,184,.2);border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.35);backdrop-filter:blur(6px);padding:12px}
+  .board-area{display:grid;grid-template-rows:auto auto;gap:12px}
+  .canvas-wrap{position:relative;padding:10px;border-radius:12px;background:
+      radial-gradient(1000px 360px at 50% -40%, rgba(56,189,248,.15), transparent 60%),
+      linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,0));
+      border:1px solid rgba(148,163,184,.2)}
+  #board{display:block;width:900px;height:520px;border-radius:10px;background:#0a0f1f}
+  #chart{display:block;width:900px;height:220px;border-radius:10px;background:#0b1224}
+  .legend{display:flex;gap:14px;align-items:center;color:var(--muted);font-size:.9rem;margin:6px 0 0}
+  .dot{width:12px;height:12px;border-radius:999px;display:inline-block}.bar{background:var(--accent)} .line{background:var(--accent2)}
+  .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:6px}
+  .stat{padding:8px 10px;border-radius:10px;background:rgba(2,6,23,.4);border:1px solid rgba(148,163,184,.2)}
+  .stat .k{font-size:.78rem;color:var(--muted)} .stat .v{font-weight:700}
+  .controls{padding:12px;display:grid;grid-template-columns:1fr 1fr;gap:12px;background:rgba(2,6,23,.35);border:1px dashed rgba(148,163,184,.25);border-radius:12px}
+  .control{display:flex;flex-direction:column;gap:6px}
+  .control label{font-size:.9rem;color:var(--muted)}
+  .control input[type="number"]{background:var(--card);color:var(--text);border:1px solid rgba(148,163,184,.35);border-radius:8px;padding:8px 10px}
+  .range{appearance:none;width:100%;height:6px;border-radius:6px;background:rgba(148,163,184,.22);outline:none}
+  .range::-webkit-slider-thumb{appearance:none;width:16px;height:16px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px rgba(0,0,0,.2)}
+  .range::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--accent);border:none}
+  .btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+  .btn{appearance:none;border:1px solid rgba(148,163,184,.35);
+       background:linear-gradient(180deg, rgba(56,189,248,.18), rgba(56,189,248,.08));
+       color:#e6f7ff;padding:9px 13px;border-radius:10px;cursor:pointer;font-weight:700;letter-spacing:.3px;
+       transition:.2s transform,.2s border-color}
+  .btn:hover{transform:translateY(-1px);border-color:rgba(56,189,248,.6)}
+  .btn.secondary{background:linear-gradient(180deg, rgba(148,163,184,.22), rgba(148,163,184,.10))}
+  .btn.warn{background:linear-gradient(180deg, rgba(248,113,113,.22), rgba(248,113,113,.10));border-color:rgba(248,113,113,.45);color:#ffecec}
+  .status{position:absolute;left:12px;bottom:10px;font-size:.85rem;color:#a7f3d0;opacity:.85}
+  /* --- 新增：音樂開關與右下 Logo --- */
+  .music-btn{position:fixed;top:12px;right:16px;z-index:50;padding:8px 12px;border-radius:999px;backdrop-filter:blur(4px)}
+  .logo-fixed{position:fixed;right:16px;bottom:16px;z-index:40;width:96px;height:auto;opacity:.95;
+              filter:drop-shadow(0 6px 16px rgba(0,0,0,.45));pointer-events:none}
+  @media (max-width:980px){ .wrap{grid-template-columns:1fr}.controls{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+    #board,#chart{width:100%}}
+</style>
+</head>
+<body>
+<header>
+  <h1>🎯 彈珠台版 二項分布模擬器</h1>
+  <p>自動投＝依「出球速度（每秒幾批）」把「一次丟幾顆」整批丟出；同批內有極小時間差，看起來像一顆一顆落下。</p>
+</header>
+
+<!-- 音樂按鈕（固定右上） -->
+<button class="btn music-btn" id="btnMusic" title="背景音樂">🎵 音樂：關</button>
+
+<!-- 右下角公司 Logo（請放 company-logo.png） -->
+<img class="logo-fixed" id="companyLogo" src="company-logo.png" alt="Company Logo"/>
+
+<div class="wrap">
+  <div class="board-area">
+    <div class="panel canvas-wrap">
+      <canvas id="board" width="900" height="520"></canvas>
+      <div id="status" class="status">狀態：就緒 ✅</div>
+      <div class="legend"><span class="dot bar"></span> 累積次數（每格=成功次數 k） <span class="dot line"></span> 理論二項分布（縮放到總球數）</div>
+      <div class="stats">
+        <div class="stat"><div class="k">總球數</div><div class="v" id="statTotal">0</div></div>
+        <div class="stat"><div class="k">實際平均 k̄</div><div class="v" id="statMean">0</div></div>
+        <div class="stat"><div class="k">理論平均 np</div><div class="v" id="statMeanTh">0</div></div>
+        <div class="stat"><div class="k">理論變異 np(1−p)</div><div class="v" id="statVarTh">0</div></div>
+      </div>
+    </div>
+    <div class="panel">
+      <canvas id="chart" width="900" height="220"></canvas>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="controls">
+      <div class="control">
+        <label>階層數（3~24）</label>
+        <input id="levels" type="number" min="3" max="24" value="12"/>
+        <input id="levelsR" class="range" type="range" min="3" max="24" value="12"/>
+      </div>
+      <div class="control">
+        <label>向右機率 p（0~1）</label>
+        <input id="pRight" type="number" min="0" max="1" step="0.01" value="0.5"/>
+        <input id="pRightR" class="range" type="range" min="0" max="1" step="0.01" value="0.5"/>
+      </div>
+      <div class="control">
+        <label>一次丟幾顆（1~200）</label>
+        <input id="batch" type="number" min="1" max="200" value="12"/>
+        <input id="batchR" class="range" type="range" min="1" max="200" value="12"/>
+      </div>
+      <div class="control">
+        <label>出球速度（每秒幾批 0.2~20）</label>
+        <input id="release" type="number" min="0.2" max="20" step="0.1" value="3"/>
+        <input id="releaseR" class="range" type="range" min="0.2" max="20" step="0.1" value="3"/>
+      </div>
+      <div class="control">
+        <label>下落速度倍率（0.2~3）</label>
+        <input id="fall" type="number" min="0.2" max="3" step="0.1" value="1.2"/>
+        <input id="fallR" class="range" type="range" min="0.2" max="3" step="0.1" value="1.2"/>
+      </div>
+    </div>
+
+    <div class="btns">
+      <button class="btn" id="btnDrop">🎯 投放一批</button>
+      <button class="btn" id="btnAuto">🔁 自動投放：關</button>
+      <button class="btn secondary" id="btnPause">⏸️ 暫停</button>
+      <button class="btn warn" id="btnReset">♻️ 重置</button>
+    </div>
+  </div>
+</div>
+
+<!-- 背景音樂（請放 bgm.mp3；預設靜音，按鈕或任何互動後嘗試播放） -->
+<audio id="bgm" src="bgm.mp3" preload="auto" loop></audio>
+
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  const B = setupHiDPI($('board')), C = setupHiDPI($('chart'));
+
+  /* === 音樂 === */
+  const bgm = $('bgm');
+  const btnMusic = $('btnMusic');
+  let musicOn = false;
+  function tryPlayBgm(){
+    if(!bgm) return;
+    if(bgm.paused){
+      bgm.play().then(()=>{ musicOn=true; btnMusic.textContent='🎵 音樂：開'; })
+                 .catch(()=>{/* 可能被瀏覽器擋住，等使用者再點一次 */});
+    }
+  }
+  btnMusic.addEventListener('click', ()=>{
+    if(!musicOn){ tryPlayBgm(); }
+    else { bgm.pause(); musicOn=false; btnMusic.textContent='🎵 音樂：關'; }
+  });
+
+  /* === 模擬邏輯 === */
+  const AUTO_GAP_FACTOR = 0.85; // 自動模式批與批之間更緊湊
+  function microStagger(){
+    // 批越大，間隔越小；5~30ms
+    const base = Math.max(0.005, Math.min(0.03, 0.3 / Math.max(1, params.batch)));
+    return base;
+  }
+
+  let params = {
+    levels:+$('levels').value, pRight:+$('pRight').value, batch:+$('batch').value,
+    releaseHz:+$('release').value, fallSpeed:+$('fall').value
+  };
+  let geom, balls=[], counts=[], total=0, sumK=0;
+  let paused=false, auto=false;
+  let microQueue=[]; // 同批的微小出球時間表
+  let queueBatches=0; // 手動排隊的批數
+  let emitClock=0;    // 節拍時鐘
+  const MAX_ACTIVE=12000;
+
+  function setupHiDPI(canvas){
+    const ctx = canvas.getContext('2d');
+    const DPR = Math.max(1, window.devicePixelRatio || 1);
+    const cssW = +canvas.getAttribute('width'), cssH = +canvas.getAttribute('height');
+    canvas.style.width=cssW+'px'; canvas.style.height=cssH+'px';
+    canvas.width=Math.max(2,Math.round(cssW*DPR)); canvas.height=Math.max(2,Math.round(cssH*DPR));
+    ctx.setTransform(DPR,0,0,DPR,0,0);
+    return {ctx,DPR};
+  }
+  function syncPair(num, range, on){ const n=$(num), r=$(range); const set=v=>{n.value=v; r.value=v; on(+v);};
+    n.addEventListener('input',e=>set(e.target.value)); r.addEventListener('input',e=>set(e.target.value)); }
+
+  function build(){
+    const W=$('board').width/B.DPR, H=$('board').height/B.DPR;
+    const m={top:24,bottom:90,left:24,right:24}, n=params.levels;
+    const bw=W-m.left-m.right, bh=H-m.top-m.bottom;
+    const px=Math.min(28,Math.max(12,bw/(n+2))), ry=Math.max(16,Math.min(36,bh/(n+2)));
+    const cx=W/2, sy=m.top+8, dx=px/2, slots=Array.from({length:n+1},(_,k)=>cx-(n*dx)+k*px);
+    const pegs=[]; for(let r=0;r<n;r++){ const y=sy+(r+1)*ry, row=[]; for(let j=0;j<=r;j++){row.push({x:cx-(r*dx)+j*px,y});} pegs.push(row); }
+    geom={W,H,m,n,cx,sy,ry,dx,px,slots,pegs,floor:sy+(n+1)*ry};
+    counts=Array(n+1).fill(0); total=0; sumK=0; balls=[]; microQueue=[]; queueBatches=0; emitClock=0;
+    scheduleChart();
+  }
+
+  function makeBall(){
+    const g=geom; let r=0; const pts=[{x:g.cx,y:g.sy}];
+    for(let s=1;s<=g.n;s++){ if(Math.random()<params.pRight) r++; pts.push({x:g.cx+(2*r-s)*g.dx,y:g.sy+s*g.ry}); }
+    pts.push({x:g.slots[r],y:g.floor}); return {pts,seg:0,t:0,spd:140*params.fallSpeed,bin:r};
+  }
+
+  function drawBoard(){
+    const g=geom, ctx=B.ctx;
+    ctx.clearRect(0,0,g.W,g.H); ctx.fillStyle='#081029'; ctx.fillRect(0,0,g.W,g.H);
+    ctx.strokeStyle='rgba(148,163,184,.35)'; ctx.lineWidth=1.2;
+    ctx.strokeRect(g.m.left,g.m.top,g.W-g.m.left-g.m.right,g.H-g.m.top-g.m.bottom);
+    ctx.fillStyle='rgba(148,163,184,.85)';
+    for(const row of g.pegs){ for(const p of row){ ctx.beginPath(); ctx.arc(p.x,p.y,3,0,2*Math.PI); ctx.fill(); } }
+    ctx.strokeStyle='rgba(56,189,248,.35)'; for(const x of g.slots){ ctx.beginPath(); ctx.moveTo(x,g.floor); ctx.lineTo(x,g.floor-16); ctx.stroke(); }
+    ctx.fillStyle='rgba(56,189,248,.92)';
+    for(const b of balls){ const a=b.pts[b.seg], c=b.pts[b.seg+1]||a; const x=a.x+(c.x-a.x)*b.t, y=a.y+(c.y-a.y)*b.t;
+      ctx.beginPath(); ctx.arc(x,y,4,0,2*Math.PI); ctx.fill(); }
+  }
+
+  function logF(n){ if(!logF.c){logF.c=[0,0];} const c=logF.c; for(let i=c.length;i<=n;i++){c[i]=c[i-1]+Math.log(i);} return c[n]; }
+  function pmf(n,k,p){ if(k<0||k>n) return 0; if(p===0) return k===0?1:0; if(p===1) return k===n?1:0; return Math.exp(logF(n)-logF(k)-logF(n-k)+k*Math.log(p)+(n-k)*Math.log(1-p)); }
+  let chartTimer=null; function scheduleChart(){ if(chartTimer) return; chartTimer=setTimeout(()=>{chartTimer=null; drawChart();},80); }
+  function drawChart(){
+    const ctx=C.ctx, W=$('chart').width/C.DPR, H=$('chart').height/C.DPR, pad=36, n=params.levels;
+    const data=counts.slice(), theo=Array.from({length:n+1},(_,k)=> total*pmf(n,k,params.pRight));
+    const ymax=Math.max(1, ...data, ...theo);
+    ctx.clearRect(0,0,W,H); ctx.fillStyle='#0b1224'; ctx.fillRect(0,0,W,H);
+    ctx.strokeStyle='rgba(148,163,184,.25)'; for(let i=0;i<=4;i++){ const y=pad+(H-pad-16)*i/4; ctx.beginPath(); ctx.moveTo(pad,y); ctx.lineTo(W-10,y); ctx.stroke(); }
+    const plotW=W-pad-10, plotH=H-pad-16, barW=plotW/(n+1)*0.8, gap=plotW/(n+1)*0.2;
+    for(let k=0;k<=n;k++){ const x=pad+k*(barW+gap)+gap*0.5, h=(data[k]/ymax)*plotH;
+      ctx.fillStyle='rgba(56,189,248,.75)'; ctx.fillRect(x, pad+plotH-h, barW, h); }
+    ctx.strokeStyle='rgba(248,113,113,1)'; ctx.lineWidth=1.8; ctx.beginPath();
+    for(let k=0;k<=n;k++){ const x=pad+k*(barW+gap)+(gap*0.5+barW/2); const y=pad+plotH-(theo[k]/ymax)*plotH; k?ctx.lineTo(x,y):ctx.moveTo(x,y); }
+    ctx.stroke();
+    $('statTotal').textContent=total;
+    $('statMean').textContent= total? (sumK/total).toFixed(3) : '0';
+    $('statMeanTh').textContent=(params.levels*params.pRight).toFixed(3);
+    $('statVarTh').textContent=(params.levels*params.pRight*(1-params.pRight)).toFixed(3);
+  }
+
+  function scheduleBatch(){
+    const want = Math.max(1, Math.floor(params.batch));
+    const space = microStagger();
+    for(let i=0;i<want;i++){ microQueue.push(i * space); }
+  }
+
+  let last=0;
+  function tick(ts){
+    if(!last) last=ts; const dt=Math.min(0.05,(ts-last)/1000); last=ts;
+    if(!paused){
+      const baseInterval = 1 / Math.max(0.1, params.releaseHz);
+      emitClock -= dt;
+      while(emitClock <= 0){
+        if(auto) scheduleBatch();
+        if(queueBatches > 0){ scheduleBatch(); queueBatches--; }
+        emitClock += (auto ? baseInterval * 0.85 : baseInterval);
+      }
+      for(let i=0;i<microQueue.length;){
+        microQueue[i]-=dt;
+        if(microQueue[i] <= 0){
+          if(balls.length < MAX_ACTIVE){ balls.push(makeBall()); microQueue.splice(i,1); continue; }
+        }
+        i++;
+      }
+      for(let i=balls.length-1;i>=0;i--){
+        const b=balls[i], a=b.pts[b.seg], c=b.pts[b.seg+1];
+        if(!c){ counts[b.bin]++; total++; sumK+=b.bin; balls.splice(i,1); scheduleChart(); continue; }
+        const L=Math.max(1,Math.hypot(c.x-a.x,c.y-a.y));
+        b.t += (b.spd*params.fallSpeed*dt)/L; if(b.t>=1){ b.seg++; b.t=0; }
+      }
+    }
+    drawBoard();
+    requestAnimationFrame(tick);
+  }
+
+  /* 事件 */
+  $('btnDrop').addEventListener('click', ()=> { queueBatches += 1; tryPlayBgm(); });
+  $('btnAuto').addEventListener('click', e=> { auto=!auto; e.target.textContent=auto?'🔁 自動投放：開':'🔁 自動投放：關'; tryPlayBgm(); });
+  $('btnPause').addEventListener('click', e=> { paused=!paused; e.target.textContent=paused?'▶️ 繼續':'⏸️ 暫停'; });
+  $('btnReset').addEventListener('click', ()=> { auto=false; $('btnAuto').textContent='🔁 自動投放：關'; build(); drawChart(); });
+
+  syncPair('levels','levelsR', v=>{ params.levels=v|0; build(); drawChart(); });
+  syncPair('pRight','pRightR', v=>{ params.pRight=+v; scheduleChart(); });
+  syncPair('batch','batchR',   v=>{ params.batch=+v; });
+  syncPair('release','releaseR', v=>{ params.releaseHz=+v; });
+  syncPair('fall','fallR',     v=>{ params.fallSpeed=+v; });
+
+  /* 啟動 */
+  build(); drawBoard(); drawChart();
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
